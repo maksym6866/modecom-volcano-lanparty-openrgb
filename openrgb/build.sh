@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build OpenRGB with the Modecom Volcano Lanparty RGB keyboard added.
-# Needs: qt6-base qt6-tools libusb hidapi mbedtls3
+# Needs Qt (5 or 6), libusb, hidapi and mbedTLS 3 or 2 - see ../README.md
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 COMMIT=a4d6ce2   # OpenRGB master this was written against
@@ -14,5 +14,6 @@ cp -r ModecomVolcanoController OpenRGB/Controllers/
 rm -rf OpenRGB/build
 mkdir -p OpenRGB/build
 cd OpenRGB/build
-qmake6 ../OpenRGB.pro CONFIG-=precompile_header
+QMAKE=${QMAKE:-$(command -v qmake6 || command -v qmake-qt5 || command -v qmake)}
+"$QMAKE" ../OpenRGB.pro CONFIG-=precompile_header
 make -j"${JOBS:-$(nproc)}"

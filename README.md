@@ -6,28 +6,64 @@ OpenRGB does not list this keyboard. Protocol from
 
 ## Install
 
-The commands are for Arch-based distributions, where this was tested.
+### 1. The `lanparty` command (any Linux distribution)
 
-    sudo pacman -S --needed git python python-pyqt6
+The commands need only Git and Python 3.
+
     git clone https://github.com/maksym6866/modecom-volcano-lanparty-openrgb.git
     cd modecom-volcano-lanparty-openrgb
     mkdir -p ~/.local/bin
     ln -sf "$PWD/lanparty" ~/.local/bin/lanparty
 
-Let your user control the keyboard without root:
+Keep the cloned folder, the command links to it. If `lanparty` is not found,
+add `~/.local/bin` to your `PATH`.
+
+### 2. Allow access to the keyboard without sudo
 
     sudo install -m644 openrgb/60-modecom-volcano-lanparty-rgb.rules /etc/udev/rules.d/
     sudo udevadm control --reload
     sudo udevadm trigger --subsystem-match=hidraw --action=add
 
-Then try `lanparty color red`. If the command is not found, add
-`~/.local/bin` to your `PATH`. Keep the cloned folder, the command links to it.
+The rule relies on systemd-logind (or elogind). Now try `lanparty color red`.
 
-For OpenRGB as well (compiling takes a few minutes):
+### 3. The colour window (optional)
 
-    sudo pacman -S --needed base-devel qt6-base qt6-tools libusb hidapi mbedtls3
+It needs PyQt6:
+
+| Distribution | Command |
+|---|---|
+| Arch, CachyOS | `sudo pacman -S --needed python-pyqt6` |
+| Debian, Ubuntu | `sudo apt install python3-pyqt6` |
+| Fedora | `sudo dnf install python3-pyqt6` |
+
+On other distributions, or if the package is missing, use a virtual environment
+inside the cloned folder (Debian and Ubuntu need `python3-venv` for this):
+
+    python3 -m venv .venv
+    .venv/bin/pip install PyQt6
+    .venv/bin/python lanparty
+
+### 4. OpenRGB (optional)
+
+Install the build tools. Arch, CachyOS:
+
+    sudo pacman -S --needed git base-devel qt6-base qt6-tools libusb hidapi mbedtls3
+
+Debian, Ubuntu:
+
+    sudo apt install git build-essential qtbase5-dev qt5-qmake qtbase5-dev-tools qttools5-dev-tools libusb-1.0-0-dev libhidapi-dev pkgconf libmbedtls-dev
+
+Fedora:
+
+    sudo dnf install automake gcc-c++ git hidapi-devel libusbx-devel mbedtls-devel pkgconf qt5-qtbase-devel qt5-linguist
+
+Then build, which takes a few minutes:
+
     ./openrgb/build.sh
     ln -sf "$PWD/openrgb/OpenRGB/build/openrgb" ~/.local/bin/openrgb
+
+The build was tested on CachyOS only. The Debian and Fedora package lists come
+from OpenRGB's own build guide. OpenRGB does not work with mbedTLS 4.
 
 ## Use
 
