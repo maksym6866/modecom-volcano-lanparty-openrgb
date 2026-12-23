@@ -1,0 +1,3 @@
+# Let the logged-in user control the lighting of the Modecom Volcano Lanparty RGB
+# (USB interface 1 only, the one with the lighting commands)
+KERNEL=="hidraw*", SUBSYSTEM=="hidraw", ATTRS{modalias}=="usb:v0C45p0820*in01", TAG+="uaccess"

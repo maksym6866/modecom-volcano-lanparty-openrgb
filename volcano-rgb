@@ -1,0 +1,255 @@
+#!/usr/bin/env python3
+"""Lighting control for the Modecom Volcano Lanparty RGB keyboard (0c45:0820).
+
+Protocol taken from https://github.com/adzierzanowski/volcano (docs/packets.md).
+Talks to the keyboard through hidraw, so it needs no libraries and no driver.
+"""
+import argparse
+import glob
+import os
+import select
+import sys
+
+HID_ID = "HID_ID=0003:00000C45:00000820"
+# vendor usage page 0xff1c: the interface that takes lighting commands
+VENDOR_PAGE = bytes.fromhex("061cff")
+
+MODES = {
+    "solid": 0x0D, "custom": 0x1B, "stream": 0x08, "clouds": 0x09,
+    "swirl": 0x0A, "rgb-breath": 0x0B, "breath": 0x0C, "hotmap": 0x0E,
+    "ripple": 0x0F, "ripple-lines": 0x10, "snow": 0x11, "rgb-dots": 0x12,
+    "rgb-lines": 0x13, "triangular": 0x14, "drain": 0x15, "matrix": 0x16,
+    "scanline": 0x17, "gradient": 0x18, "rgb-circle": 0x19,
+}
+
+COLORS = {
+    "red": "ff0000", "green": "00ff00", "blue": "0000ff", "white": "ffffff",
+    "yellow": "ffff00", "cyan": "00ffff", "magenta": "ff00ff",
+    "orange": "ff6000", "purple": "8000ff", "pink": "ff2080",
+}
+
+# key name -> position of the key in the keyboard's colour table
+KEYS = dict(
+    (name, int(pos, 16)) for name, pos in (item.split(":") for item in """
+esc:0000 f1:0300 f2:0600 f3:0900 f4:0c00 f5:0f00 f6:1200 f7:1500 f8:1800
+f9:1b00 f10:1e00 f11:2100 f12:2400 printscreen:2a00 scrolllock:2d00
+pause:3000 tilde:3f00 1:4200 2:4500 3:4800 4:4b00 5:4e00 6:5100 7:5400
+8:5700 9:5a00 0:5d00 minus:6000 plus:6300 backspace:6600 insert:6900
+home:6c00 pageup:6f00 tab:7e00 q:8100 w:8400 e:8700 r:8a00 t:8d00 y:9000
+u:9300 i:9600 o:9900 p:9c00 lbracket:9f00 rbracket:a200 backslash:a500
+delete:a800 end:ab00 pagedown:ae00 caps:bd00 a:c000 s:c300 d:c600 f:c900
+g:cc00 h:cf00 j:d200 k:d500 l:d800 semicolon:db00 quote:de00 enter:e400
+lshift:fc00 z:0201 x:0501 c:0801 v:0b01 b:0e01 n:1101 m:1401 comma:1701
+dot:1a01 slash:1d01 rshift:2301 up:2901 lctrl:3b01 win:3e01 lalt:4101
+space:4401 ralt:4701 fn:4a01 menu:4d01 rctrl:5301 left:6501 down:6801
+right:6b01
+""".split())
+)
+
+
+class Error(Exception):
+    pass
+
+
+def find_device():
+    for node in sorted(glob.glob("/sys/class/hidraw/hidraw*")):
+        try:
+            with open(node + "/device/uevent") as f:
+                if HID_ID not in f.read():
+                    continue
+            with open(node + "/device/report_descriptor", "rb") as f:
+                if VENDOR_PAGE in f.read():
+                    return "/dev/" + os.path.basename(node)
+        except OSError:
+            continue
+    raise Error("keyboard not found (USB 0c45:0820) - is it plugged in?")
+
+
+def packet(*body):
+    """64-byte report: id 4, 16-bit checksum of the rest, then the command."""
+    rest = bytes(body).ljust(61, b"\0")
+    return b"\x04" + sum(rest).to_bytes(2, "little") + rest
+
+
+def send(fd, data):
+    os.write(fd, data)
+    # The keyboard echoes each command back. Key presses arrive on the same
+    # node with other report ids, so skip those.
+    for _ in range(50):
+        if not select.select([fd], [], [], 1.0)[0]:
+            break
+        reply = os.read(fd, 64)
+        if reply[:4] == data[:4]:
+            if reply[7:8] != b"\x01":
+                raise Error("keyboard rejected the command")
+            return
+    raise Error("keyboard did not answer")
+
+
+def transaction(fd, packets):
+    send(fd, packet(0x01))
+    try:
+        for p in packets:
+            send(fd, p)
+    finally:
+        send(fd, packet(0x02))
+
+
+def setting(register, value):
+    return packet(0x06, 0x01, register, 0, 0, value)
+
+
+def mode_packet(name):
+    return setting(0x00, MODES[name] - 7)
+
+
+def rgb(text):
+    text = COLORS.get(text.lower(), text).lstrip("#")
+    if len(text) != 6 or any(c not in "0123456789abcdefABCDEF" for c in text):
+        raise Error(f"bad colour {text!r}: use RRGGBB or one of {', '.join(COLORS)}")
+    return tuple(bytes.fromhex(text))
+
+
+def color_packet(color):
+    r, g, b = rgb(color)
+    return packet(0x06, 0x03, 0x05, 0, 0, r, b, g)
+
+
+def key_packet(key, color):
+    if key.lower() not in KEYS:
+        raise Error(f"unknown key {key!r}: one of {' '.join(KEYS)}")
+    pos = KEYS[key.lower()]
+    r, g, b = rgb(color)
+    return packet(0x11, 0x03, pos >> 8, pos & 0xFF, 0, r, b, g)
+
+
+def build(args):
+    """Turn a parsed command line into the packets for one transaction."""
+    cmd = args.cmd
+    if cmd == "color":
+        mode = args.mode or "solid"
+        return [mode_packet(mode), setting(0x04, 0), color_packet(args.color)]
+    if cmd == "mode":
+        return [mode_packet(args.name)]
+    if cmd == "rainbow":
+        return [setting(0x04, int(args.state == "on"))]
+    if cmd == "brightness":
+        return [setting(0x01, args.level)]
+    if cmd == "off":
+        return [setting(0x01, 0)]
+    if cmd == "speed":
+        return [setting(0x02, 4 - args.level)]
+    if cmd == "direction":
+        return [setting(0x03, args.value)]
+    if cmd == "key":
+        if len(args.pairs) % 2:
+            raise Error("key needs pairs: KEY COLOUR [KEY COLOUR ...]")
+        pairs = zip(args.pairs[::2], args.pairs[1::2])
+        return [mode_packet("custom")] + [key_packet(k, c) for k, c in pairs]
+    raise Error(f"unknown command {cmd}")
+
+
+def parser():
+    p = argparse.ArgumentParser(
+        prog="volcano-rgb",
+        description="Lighting for the Modecom Volcano Lanparty RGB keyboard. "
+        "Run without a command to open the window.")
+    sub = p.add_subparsers(dest="cmd")
+    c = sub.add_parser("color", help="whole keyboard one colour")
+    c.add_argument("color", help="RRGGBB or a name such as red")
+    c.add_argument("--mode", choices=MODES, help="effect to colour (default: solid)")
+    sub.add_parser("mode", help="choose an effect").add_argument("name", choices=MODES)
+    sub.add_parser("rainbow", help="multicolour on/off").add_argument(
+        "state", choices=["on", "off"])
+    for name, text in (("brightness", "0 (dark) to 4"), ("speed", "0 (slow) to 4")):
+        sub.add_parser(name, help=text).add_argument(
+            "level", type=int, choices=range(5))
+    sub.add_parser("direction", help="effect direction").add_argument(
+        "value", type=int, choices=[0, 1])
+    sub.add_parser("key", help="colour single keys").add_argument(
+        "pairs", nargs="+", metavar="KEY COLOUR")
+    sub.add_parser("off", help="lights off")
+    sub.add_parser("gui", help="open the window")
+    return p
+
+
+def gui():
+    import subprocess
+
+    from PyQt6.QtCore import Qt
+    from PyQt6.QtWidgets import (QApplication, QCheckBox, QColorDialog,
+                                 QComboBox, QFormLayout, QLabel, QPushButton,
+                                 QSlider, QVBoxLayout, QWidget)
+
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName("volcano-rgb")
+    win = QWidget()
+    win.setWindowTitle("Keyboard RGB")
+    layout = QVBoxLayout(win)
+    status = QLabel()
+    status.setWordWrap(True)
+
+    def run(*args):
+        r = subprocess.run([sys.executable, os.path.realpath(__file__), *args],
+                           capture_output=True, text=True, timeout=20)
+        status.setText(r.stderr.strip() if r.returncode else "Applied")
+
+    picker = QColorDialog()
+    picker.setWindowFlags(Qt.WindowType.Widget)
+    picker.setOptions(QColorDialog.ColorDialogOption.NoButtons |
+                      QColorDialog.ColorDialogOption.DontUseNativeDialog)
+    layout.addWidget(picker)
+
+    form = QFormLayout()
+    layout.addLayout(form)
+    mode = QComboBox()
+    mode.addItems([m for m in MODES if m != "custom"])
+    form.addRow("Effect", mode)
+    rainbow = QCheckBox("multicolour instead of the picked colour")
+    form.addRow("Rainbow", rainbow)
+    for label, cmd, start in (("Brightness", "brightness", 4), ("Speed", "speed", 2)):
+        slider = QSlider(Qt.Orientation.Horizontal)
+        slider.setRange(0, 4)
+        slider.setValue(start)
+        slider.setTracking(False)
+        slider.valueChanged.connect(lambda v, c=cmd: run(c, str(v)))
+        form.addRow(label, slider)
+
+    def apply():
+        run("color", picker.currentColor().name()[1:], "--mode", mode.currentText())
+        if status.text() == "Applied" and rainbow.isChecked():
+            run("rainbow", "on")
+
+    button = QPushButton("Apply")
+    button.clicked.connect(apply)
+    layout.addWidget(button)
+    layout.addWidget(status)
+    win.show()
+    return app.exec()
+
+
+def main():
+    args = parser().parse_args()
+    if args.cmd in (None, "gui"):
+        return gui()
+    try:
+        packets = build(args)
+        device = find_device()
+        try:
+            fd = os.open(device, os.O_RDWR)
+        except PermissionError:
+            if os.geteuid() == 0:
+                raise
+            os.execvp("sudo", ["sudo", "-n", sys.executable,
+                               os.path.realpath(__file__), *sys.argv[1:]])
+        try:
+            transaction(fd, packets)
+        finally:
+            os.close(fd)
+    except (Error, OSError) as e:
+        print(f"volcano-rgb: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
