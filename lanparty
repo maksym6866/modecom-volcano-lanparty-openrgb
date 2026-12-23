@@ -151,7 +151,7 @@ def build(args):
 
 def parser():
     p = argparse.ArgumentParser(
-        prog="modecom-volcano-lanparty-rgb",
+        prog="lanparty",
         description="Lighting for the Modecom Volcano Lanparty RGB keyboard. "
         "Run without a command to open the window.")
     sub = p.add_subparsers(dest="cmd")
@@ -182,7 +182,7 @@ def gui():
                                  QSlider, QVBoxLayout, QWidget)
 
     app = QApplication(sys.argv[:1])
-    app.setApplicationName("modecom-volcano-lanparty-rgb")
+    app.setApplicationName("lanparty")
     win = QWidget()
     win.setWindowTitle("Keyboard RGB")
     layout = QVBoxLayout(win)
@@ -247,7 +247,7 @@ def main():
         finally:
             os.close(fd)
     except (Error, OSError) as e:
-        print(f"modecom-volcano-lanparty-rgb: {e}", file=sys.stderr)
+        print(f"lanparty: {e}", file=sys.stderr)
         return 1
 
 
