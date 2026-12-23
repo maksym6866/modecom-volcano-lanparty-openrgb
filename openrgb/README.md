@@ -7,7 +7,7 @@ USB ID, 87-key layout, green/blue swapped (confirmed by eye 2026-12-23), speed r
 
     ./build.sh                       # result: OpenRGB/build/openrgb
 
-To run it without root, install the udev rule, then replug the keyboard:
+To change the lighting without sudo, install the udev rule, then replug the keyboard:
 
     sudo install -m644 60-modecom-volcano-lanparty-rgb.rules /etc/udev/rules.d/
     sudo udevadm control --reload

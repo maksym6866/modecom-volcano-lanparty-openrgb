@@ -18,7 +18,9 @@ The commands need only Git and Python 3.
 Keep the cloned folder, the command links to it. If `lanparty` is not found,
 add `~/.local/bin` to your `PATH`.
 
-### 2. Allow access to the keyboard without sudo
+### 2. Change the lighting without sudo (recommended)
+
+This udev rule gives your account access to the keyboard's lighting controls:
 
     sudo install -m644 openrgb/60-modecom-volcano-lanparty-rgb.rules /etc/udev/rules.d/
     sudo udevadm control --reload
