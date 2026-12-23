@@ -9,7 +9,7 @@ USB ID, 87-key layout, green/blue swapped (confirmed by eye 2026-12-23), speed r
 
 To run it without root, install the udev rule, then replug the keyboard:
 
-    sudo install -m644 60-volcano-rgb.rules /etc/udev/rules.d/
+    sudo install -m644 60-modecom-volcano-lanparty-rgb.rules /etc/udev/rules.d/
     sudo udevadm control --reload
 
 ## Sending it upstream
