@@ -1,4 +1,4 @@
-# Modecom Volcano Lanparty RGB keyboard on Linux
+# Modecom Volcano Lanparty RGB keyboard: OpenRGB support and Linux tool
 
 RGB lighting for the Modecom Volcano Lanparty RGB keyboard (USB `0c45:0820`) on Linux.
 OpenRGB does not list this keyboard. Protocol from
@@ -9,8 +9,8 @@ OpenRGB does not list this keyboard. Protocol from
 The commands are for Arch-based distributions, where this was tested.
 
     sudo pacman -S --needed git python python-pyqt6
-    git clone https://github.com/maksym6866/modecom-volcano-lanparty-rgb.git
-    cd modecom-volcano-lanparty-rgb
+    git clone https://github.com/maksym6866/modecom-volcano-lanparty-openrgb.git
+    cd modecom-volcano-lanparty-openrgb
     mkdir -p ~/.local/bin
     ln -sf "$PWD/modecom-volcano-lanparty-rgb" ~/.local/bin/modecom-volcano-lanparty-rgb
 
